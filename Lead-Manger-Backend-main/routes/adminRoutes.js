@@ -329,11 +329,15 @@ async function syncMetaLeads({
     {
       $set: {
         lastSyncAt: fetchedAt,
+        lastSyncAttemptAt: fetchedAt,
         lastSyncFetched: fetched,
         lastSyncInserted: inserted,
         lastSyncSkipped: skipped,
         lastSyncForms: formsSynced,
         lastSyncFormErrors: formErrors,
+        // Kaamyaab sync — pichhli error saaf kar do
+        lastSyncError: null,
+        lastSyncErrorAt: null,
       },
     },
     { upsert: true }
@@ -351,6 +355,61 @@ async function syncMetaLeads({
   };
 }
 
+/** Sync fail hone par wajah DB me likh do, taaki admin ko turant dikh jaye.
+ *  Ye khud kabhi throw nahi karta — warna asli error chhup jayega. */
+async function recordSyncFailure(business, message) {
+  if (!business) return;
+  try {
+    await MetaConfig.findOneAndUpdate(
+      { business },
+      {
+        $set: {
+          lastSyncAttemptAt: new Date(),
+          lastSyncError: String(message || "Unknown error").slice(0, 500),
+          lastSyncErrorAt: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+  } catch (e) {
+    console.error("[recordSyncFailure] could not save:", e.message);
+  }
+}
+
+/** Har configured business ka ek sync chalao. Cron endpoint aur purana
+ *  setInterval dono isi ko bulate hain. */
+export async function runMetaAutoSyncOnce({ limit = 100 } = {}) {
+  const results = [];
+  for (const business of BUSINESS_OPTIONS) {
+    try {
+      const cfg = await getMetaConfigDoc(business);
+      if (!cfg?.accessTokenEnc || (!cfg?.pageId && !cfg?.formId)) {
+        results.push({ business, skipped: "not configured" });
+        continue;
+      }
+      const r = await syncMetaLeads({
+        business,
+        limit,
+        forceAssignToPrimaryTelecaller: true,
+      });
+      results.push({
+        business,
+        fetched: r.fetched,
+        inserted: r.inserted,
+        skipped: r.skipped,
+      });
+      console.log(
+        `[meta-sync:${business}] ok fetched=${r.fetched} inserted=${r.inserted}`
+      );
+    } catch (e) {
+      await recordSyncFailure(business, e.message);
+      results.push({ business, error: e.message });
+      console.error(`[meta-sync:${business}] failed: ${e.message}`);
+    }
+  }
+  return results;
+}
+
 let metaAutoSyncTimer = null;
 let metaAutoSyncInFlight = false;
 
@@ -361,6 +420,15 @@ const parsePositiveInt = (val, fallback) => {
 
 export function startMetaAutoSyncJob() {
   if (metaAutoSyncTimer) return;
+
+  // Serverless (Vercel) par setInterval kaam nahi karta: response bhejte hi
+  // function freeze ho jaata hai aur timer kabhi fire nahi hota. Isi wajah se
+  // sync 14/7/2026 ke baad chupchaap band pad gaya tha. Wahan cron endpoint
+  // (/api/v1/cron/meta-sync) istemal hota hai, jise bahar se ping kiya jaata hai.
+  if (process.env.VERCEL) {
+    console.log("[meta-auto-sync] serverless detected — use the cron endpoint instead");
+    return;
+  }
 
   const enabled =
     String(process.env.META_AUTO_SYNC_ENABLED || "true").toLowerCase() !== "false";
@@ -379,24 +447,7 @@ export function startMetaAutoSyncJob() {
     if (metaAutoSyncInFlight) return;
     metaAutoSyncInFlight = true;
     try {
-      for (const business of BUSINESS_OPTIONS) {
-        try {
-          const cfg = await getMetaConfigDoc(business);
-          if (!cfg?.accessTokenEnc || (!cfg?.pageId && !cfg?.formId)) {
-            continue; // not configured for this business yet, skip silently
-          }
-          const result = await syncMetaLeads({
-            business,
-            limit,
-            forceAssignToPrimaryTelecaller: true,
-          });
-          console.log(
-            `[meta-auto-sync:${business}] ok fetched=${result.fetched} inserted=${result.inserted} assignedTo=${result.autoAssignedTo || "none"} at=${result.fetchedAt.toISOString()}`
-          );
-        } catch (e) {
-          console.error(`[meta-auto-sync:${business}] failed: ${e.message}`);
-        }
-      }
+      await runMetaAutoSyncOnce({ limit });
     } finally {
       metaAutoSyncInFlight = false;
     }
@@ -409,31 +460,99 @@ export function startMetaAutoSyncJob() {
 
 /* ======================= DASHBOARD (simple) ======================= */
 router.get("/dashboard", protect, requireRole(2), async (_req, res) => {
-  const [totalClients, totalTelecallers, statusAgg, customStatusList] = await Promise.all([
+  const [totalClients, totalTelecallers, statusAgg, businessStatusAgg, customStatusList] = await Promise.all([
     Lead.countDocuments(),
     User.countDocuments({ role: 1 }),
     Lead.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
+    Lead.aggregate([{ $group: { _id: { business: "$business", status: "$status" }, count: { $sum: 1 } } }]),
     CustomStatus.find().sort({ order: 1, createdAt: 1 }).lean(),
   ]);
 
   const statusMap = Object.fromEntries(statusAgg.map((x) => [x._id, x.count]));
+
+  const buildStatusMap = (map) => ({
+    initialize: map.initialize || 0,
+    followup: map.followup || 0,
+    success: map.success || 0,
+    failed: map.failed || 0,
+  });
+
+  // Per-business status maps (e.g. spacemanager, doonearth)
+  const byBusinessStatusMap = {};
+  for (const b of BUSINESS_OPTIONS) byBusinessStatusMap[b] = {};
+  for (const row of businessStatusAgg) {
+    const business = row._id.business;
+    const status = row._id.status;
+    if (!byBusinessStatusMap[business]) byBusinessStatusMap[business] = {};
+    byBusinessStatusMap[business][status] = row.count;
+  }
+
+  const businessCounts = {};
+  for (const b of BUSINESS_OPTIONS) {
+    const map = byBusinessStatusMap[b] || {};
+    const customStatuses = customStatusList.map((s) => ({
+      slug: s.slug,
+      label: s.label,
+      count: map[s.slug] || 0,
+    }));
+    const statusCounts = buildStatusMap(map);
+    const totalLeads =
+      statusCounts.initialize +
+      statusCounts.followup +
+      statusCounts.success +
+      statusCounts.failed +
+      customStatuses.reduce((sum, s) => sum + s.count, 0);
+    businessCounts[b] = { totalLeads, statusCounts, customStatusCounts: customStatuses };
+  }
+
+  // Meta sync ki sehat — taaki sync band pade to dashboard par turant dikhe.
+  // Pehle ye chupchaap fail hota raha aur 28 din tak kisi ko pata nahi chala.
+  const metaSyncHealth = await buildMetaSyncHealth();
+
   res.json({
     totalClients,
     totalTelecallers,
-    statusCounts: {
-      initialize: statusMap.initialize || 0,
-      followup: statusMap.followup || 0,
-      success: statusMap.success || 0,
-      failed: statusMap.failed || 0,
-    },
+    statusCounts: buildStatusMap(statusMap),
     // Custom top-level statuses with their lead counts (e.g. call_back, waiting)
     customStatusCounts: customStatusList.map((s) => ({
       slug: s.slug,
       label: s.label,
       count: statusMap[s.slug] || 0,
     })),
+    // Per-business breakdown (e.g. spacemanager, doonearth)
+    businessCounts,
+    metaSync: metaSyncHealth,
   });
 });
+
+/** Har configured business ka sync-status. `stale` tab hota hai jab aakhri
+ *  kaamyaab sync META_SYNC_STALE_HOURS (default 6) ghante se purana ho. */
+async function buildMetaSyncHealth() {
+  const staleHours = parsePositiveInt(process.env.META_SYNC_STALE_HOURS, 6);
+  const cutoff = Date.now() - staleHours * 60 * 60 * 1000;
+  const items = [];
+  try {
+    for (const business of BUSINESS_OPTIONS) {
+      const cfg = await getMetaConfigDoc(business);
+      if (!cfg?.accessTokenEnc) continue; // configured hi nahi — chhod do
+      const lastOk = cfg.lastSyncAt ? new Date(cfg.lastSyncAt) : null;
+      items.push({
+        business,
+        lastSyncAt: lastOk,
+        lastSyncError: cfg.lastSyncError || null,
+        lastSyncErrorAt: cfg.lastSyncErrorAt || null,
+        stale: !lastOk || lastOk.getTime() < cutoff,
+      });
+    }
+  } catch (e) {
+    console.error("[metaSyncHealth] failed:", e.message);
+  }
+  return {
+    staleHours,
+    healthy: items.every((i) => !i.stale && !i.lastSyncError),
+    items,
+  };
+}
 
 /* ================== ADMIN USERS ================== */
 router.get("/admins", protect, requireRole(2), async (_req, res) => {
@@ -668,6 +787,7 @@ router.post("/meta/sync", protect, requireRole(2), async (req, res) => {
     res.json(result);
   } catch (e) {
     console.error("[meta/sync] error:", e.message, e.stack);
+    await recordSyncFailure(normalizeBusiness(req.body?.business), e.message);
     const code = ["formId required", "Meta access token missing", "formId or pageId with forms required"].includes(e.message)
       ? 400
       : 500;

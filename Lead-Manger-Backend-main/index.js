@@ -9,6 +9,7 @@ import authRoutes from "./routes/authRoutes.js";
 import adminRoutes, { startMetaAutoSyncJob } from "./routes/adminRoutes.js";
 import telecallerRoutes from "./routes/telecallerRoutes.js";
 import leadRoutes from "./routes/leadRoutes.js";
+import cronRoutes from "./routes/cronRoutes.js";
 import { seedStatusReasons } from "./utils/seedStatusReasons.js";
 
 dotenv.config();
@@ -62,6 +63,7 @@ app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/telecaller", telecallerRoutes);
 app.use("/api/v1/leads", leadRoutes);
+app.use("/api/v1/cron", cronRoutes);
 
 // Auto-sync Meta leads every 30 minutes (configurable via env).
 startMetaAutoSyncJob();

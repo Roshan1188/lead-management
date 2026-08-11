@@ -30,6 +30,12 @@ const metaConfigSchema = new mongoose.Schema(
         error: { type: String },
       },
     ],
+    // Sync health — taaki fail hone par turant pata chale, 28 din baad nahi.
+    // lastSyncAt sirf kaamyaab sync par update hota hai, isliye koshish ka
+    // waqt aur error alag se rakhe ja rahe hain.
+    lastSyncAttemptAt: { type: Date, default: null },
+    lastSyncError: { type: String, default: null },
+    lastSyncErrorAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

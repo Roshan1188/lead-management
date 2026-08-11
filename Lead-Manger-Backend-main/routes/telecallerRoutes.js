@@ -77,12 +77,35 @@ router.get("/leads", protect, requireRole(1), async (req, res) => {
       }
     }
     if (followUpFrom || followUpTo) {
-      filter.followUpDate = {};
-      if (followUpFrom) filter.followUpDate.$gte = new Date(followUpFrom);
+      const range = {};
+      if (followUpFrom) range.$gte = new Date(followUpFrom);
       if (followUpTo) {
         const end = new Date(followUpTo);
         end.setHours(23, 59, 59, 999);
-        filter.followUpDate.$lte = end;
+        range.$lte = end;
+      }
+
+      // includeOverdue=1 → missed (past-date) follow-ups of still-open leads
+      // are carried forward into this range, so pending follow-ups from
+      // previous days keep showing up until they are handled.
+      const includeOverdue = ["1", "true"].includes(String(req.query.includeOverdue));
+      if (includeOverdue) {
+        const overdueBefore = followUpFrom ? new Date(followUpFrom) : new Date();
+        overdueBefore.setHours(0, 0, 0, 0);
+        filter.$and = [
+          ...(filter.$and || []),
+          {
+            $or: [
+              { followUpDate: range },
+              {
+                followUpDate: { $lt: overdueBefore },
+                status: { $nin: ["success", "failed"] },
+              },
+            ],
+          },
+        ];
+      } else {
+        filter.followUpDate = range;
       }
     }
     if (q && String(q).trim()) {

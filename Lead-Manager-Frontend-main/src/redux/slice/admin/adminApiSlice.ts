@@ -54,6 +54,31 @@ export interface DashboardResponse {
     label: string;
     count: number;
   }>;
+  businessCounts?: Record<
+    string,
+    {
+      totalLeads: number;
+      statusCounts: {
+        initialize: number;
+        followup: number;
+        success: number;
+        failed: number;
+      };
+      customStatusCounts: Array<{ slug: string; label: string; count: number }>;
+    }
+  >;
+  /** Meta sync ki sehat — sync band pade to dashboard par banner dikhane ke liye */
+  metaSync?: {
+    staleHours: number;
+    healthy: boolean;
+    items: Array<{
+      business: string;
+      lastSyncAt: string | null;
+      lastSyncError: string | null;
+      lastSyncErrorAt: string | null;
+      stale: boolean;
+    }>;
+  };
 }
 
 /* ---------------- NEW: Admin Summary (rich) ---------------- */

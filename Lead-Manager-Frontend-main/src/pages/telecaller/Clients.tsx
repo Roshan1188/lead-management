@@ -176,6 +176,31 @@ const getStatusBadgeClass = (status: string) => {
   return 'bg-secondary text-secondary-foreground'; // custom top-level status
 };
 
+/* ---------------- Overdue follow-up helpers ---------------- */
+/** Missed follow-up: date is in the past and the lead is still open */
+const isOverdueFollowUp = (lead: Lead) => {
+  if (!lead.followUpDate) return false;
+  if (lead.status === 'success' || lead.status === 'failed') return false;
+  const d = new Date(lead.followUpDate);
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return d < startToday;
+};
+
+const overdueDays = (iso: string) => {
+  const d = new Date(iso);
+  const now = new Date();
+  const a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const b = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.max(1, Math.round((+a - +b) / 86400000));
+};
+
+/** e.g. "Overdue • 15/7/2026 ka follow-up (2 din pehle)" */
+const overdueLabel = (iso: string) => {
+  const days = overdueDays(iso);
+  return `Overdue • ${toLocalDate(iso)} ka follow-up (${days} din pehle)`;
+};
+
 const getActualMetaLeadDateIso = (lead: Lead) => {
   if (lead.metaLeadCreatedAt) return lead.metaLeadCreatedAt;
   if (lead.metaRaw?.created_time) return lead.metaRaw.created_time;
@@ -289,6 +314,9 @@ export default function Clients() {
       dateTo: dateTo || undefined,
       followUpFrom: followUpRange.from,
       followUpTo: followUpRange.to,
+      // "Today's Follow-ups" mai pichle dinon ke missed follow-ups bhi
+      // carry-forward hokar dikhte hain (jab tak lead open hai).
+      includeOverdue: followUpQuick === 'today' ? true : undefined,
     },
     { refetchOnMountOrArgChange: true }
   );
@@ -658,7 +686,7 @@ export default function Clients() {
             variant={followUpQuick === 'today' ? 'default' : 'outline'}
             onClick={() => setFollowUpQuick((v) => (v === 'today' ? 'none' : 'today'))}
           >
-            <Clock4 className="h-4 w-4 mr-1" /> Today's Follow-ups
+            <Clock4 className="h-4 w-4 mr-1" /> Today's Follow-ups (+ Pending)
           </Button>
           <Button
             size="sm"
@@ -881,7 +909,22 @@ export default function Clients() {
                           </TableCell>
                         ))}
                         <TableCell className="whitespace-nowrap text-sm">
-                          {lead.followUpDate ? toLocalDateTime(lead.followUpDate) : '—'}
+                          {lead.followUpDate ? (
+                            isOverdueFollowUp(lead) ? (
+                              <div className="flex flex-col gap-1">
+                                <span className="text-destructive font-medium">
+                                  {toLocalDateTime(lead.followUpDate)}
+                                </span>
+                                <Badge variant="destructive" className="w-fit text-[10px]">
+                                  {overdueLabel(lead.followUpDate)}
+                                </Badge>
+                              </div>
+                            ) : (
+                              toLocalDateTime(lead.followUpDate)
+                            )
+                          ) : (
+                            '—'
+                          )}
                         </TableCell>
                         <TableCell>{renderJourneyProgress(lead as any)}</TableCell>
                         <TableCell>
@@ -962,7 +1005,22 @@ export default function Clients() {
                     </div>
                     <div>
                       <span className="text-muted-foreground">Next Follow-up:</span>{' '}
-                      {lead.followUpDate ? toLocalDateTime(lead.followUpDate) : '—'}
+                      {lead.followUpDate ? (
+                        isOverdueFollowUp(lead) ? (
+                          <span className="inline-flex flex-wrap items-center gap-1">
+                            <span className="text-destructive font-medium">
+                              {toLocalDateTime(lead.followUpDate)}
+                            </span>
+                            <Badge variant="destructive" className="text-[10px]">
+                              {overdueLabel(lead.followUpDate)}
+                            </Badge>
+                          </span>
+                        ) : (
+                          toLocalDateTime(lead.followUpDate)
+                        )
+                      ) : (
+                        '—'
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-muted-foreground">Progress:</span>{' '}

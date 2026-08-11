@@ -11,8 +11,10 @@ import {
   XCircle,
   Clock,
   Tag,
+  AlertTriangle,
 } from "lucide-react";
 import { useGetDashboardQuery } from "@/redux/slice/admin/adminApiSlice";
+import { BUSINESS_OPTIONS, BUSINESS_LABELS } from "@/redux/slice/lead/leadApiSlice";
 
 // tiny skeleton
 function LineSkeleton() {
@@ -24,6 +26,14 @@ function NumSkeleton() {
 
 export default function AdminDashboard() {
   const { data, isLoading, isError, error, refetch } = useGetDashboardQuery();
+
+  // Sirf wahi businesses jinka sync stale hai ya error de raha hai
+  const metaSyncAlert = useMemo(() => {
+    const items = (data?.metaSync?.items ?? []).filter(
+      (i) => i.stale || i.lastSyncError
+    );
+    return items.length ? items : null;
+  }, [data?.metaSync]);
 
   const totals = useMemo(() => {
     const initialize = data?.statusCounts?.initialize ?? 0;
@@ -134,6 +144,35 @@ export default function AdminDashboard() {
           )}
         </div>
 
+        {/* Meta sync alert — sync band pade to yahin turant dikhega.
+            Pehle ye chupchaap fail hota tha aur 28 din tak pata nahi chalta tha. */}
+        {metaSyncAlert && (
+          <div className="rounded-lg border border-destructive bg-destructive/10 p-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+              <div className="space-y-1">
+                <p className="font-semibold text-destructive">
+                  Meta leads sync band hai — nayi leads nahi aa rahi
+                </p>
+                {metaSyncAlert.map((item) => (
+                  <p key={item.business} className="text-sm text-muted-foreground">
+                    <span className="font-medium">{item.business}</span> —{" "}
+                    {item.lastSyncAt
+                      ? `aakhri kaamyaab sync ${new Date(item.lastSyncAt).toLocaleString("en-IN")}`
+                      : "abhi tak koi kaamyaab sync nahi"}
+                    {item.lastSyncError ? ` · ${item.lastSyncError}` : ""}
+                  </p>
+                ))}
+                <p className="pt-1 text-sm">
+                  <a href="/admin/leads" className="underline underline-offset-4">
+                    Leads page par jaakar Meta token check karein
+                  </a>
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Top KPI Cards */}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           {stats.map((stat, idx) => (
@@ -173,6 +212,63 @@ export default function AdminDashboard() {
                 </CardContent>
               </Card>
             ))}
+          </div>
+        </div>
+
+        {/* Leads by Business */}
+        <div>
+          <h3 className="text-xl font-semibold mb-4">Leads by Business</h3>
+          <div className="grid gap-4 md:grid-cols-2">
+            {BUSINESS_OPTIONS.map((business) => {
+              const b = data?.businessCounts?.[business];
+              const s = b?.statusCounts;
+              return (
+                <Card key={business}>
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium">
+                      {BUSINESS_LABELS[business]}
+                    </CardTitle>
+                    <div className="text-2xl font-bold">
+                      {isLoading ? <NumSkeleton /> : (b?.totalLeads ?? 0).toLocaleString()}
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {[
+                        { label: "New", value: s?.initialize, badgeClass: "bg-blue-600 text-white" },
+                        { label: "Follow Up", value: s?.followup, badgeClass: "bg-yellow-500 text-white" },
+                        { label: "Success", value: s?.success, badgeClass: "bg-green-600 text-white" },
+                        { label: "Failed", value: s?.failed, badgeClass: "bg-rose-600 text-white" },
+                      ].map((item) => (
+                        <div key={item.label} className="text-center">
+                          <div
+                            className={`mx-auto mb-1 w-fit rounded px-2 py-0.5 text-xs font-medium ${item.badgeClass}`}
+                          >
+                            {item.label}
+                          </div>
+                          <div className="text-lg font-semibold">
+                            {isLoading ? "—" : (item.value ?? 0).toString()}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {!!b?.customStatusCounts?.length && (
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {b.customStatusCounts.map((cs) => (
+                          <div
+                            key={cs.slug}
+                            className="flex items-center gap-1 rounded bg-violet-600/10 px-2 py-1 text-xs text-violet-700 dark:text-violet-400"
+                          >
+                            <Tag className="h-3 w-3" />
+                            {cs.label}: {isLoading ? "—" : cs.count}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         </div>
 

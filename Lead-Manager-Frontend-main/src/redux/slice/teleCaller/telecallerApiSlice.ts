@@ -135,6 +135,8 @@ export interface GetMyLeadsParams {
   dateTo?: string;
   followUpFrom?: string;
   followUpTo?: string;
+  /** When true, missed (past-date) follow-ups of still-open leads are included too */
+  includeOverdue?: boolean;
 }
 
 export interface GetMyReportParams {
@@ -205,6 +207,7 @@ const telecallerApi = apiSlice.injectEndpoints({
         if (p?.dateTo) s.set("dateTo", p.dateTo);
         if (p?.followUpFrom) s.set("followUpFrom", p.followUpFrom);
         if (p?.followUpTo) s.set("followUpTo", p.followUpTo);
+        if (p?.includeOverdue) s.set("includeOverdue", "1");
         const qs = s.toString();
         return `/telecaller/leads${qs ? `?${qs}` : ""}`;
       },
