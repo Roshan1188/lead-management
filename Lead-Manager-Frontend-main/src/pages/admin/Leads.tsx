@@ -56,6 +56,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLeadColumnPrefs } from "@/hooks/useLeadColumnPrefs";
 import {
   getLeadColumnDefs,
+  getLeadLocation,
   formatLeadType,
   LEAD_COLUMNS,
   LEAD_COLUMN_LABELS,
@@ -135,6 +136,7 @@ export default function Leads() {
   const [cEmail, setCEmail] = useState("");
   const [cPhone, setCPhone] = useState("");
   const [cCompany, setCCompany] = useState("");
+  const [cLocation, setCLocation] = useState("");
   const [cNotes, setCNotes] = useState("");
   const [cInterest, setCInterest] = useState<ClientInterest | "">("");
   const [cBusiness, setCBusiness] = useState<Business | "">("");
@@ -411,6 +413,7 @@ export default function Leads() {
         business: cBusiness || undefined,
         source: cCompany ? `Company: ${cCompany}` : undefined,
         clientInterest: cInterest || undefined,
+        location: cLocation.trim() || undefined,
         // optional notes
         notes: cNotes || undefined,
       } as any).unwrap();
@@ -423,6 +426,7 @@ export default function Leads() {
       setCEmail("");
       setCPhone("");
       setCCompany("");
+      setCLocation("");
       setCNotes("");
       setCInterest("");
       setCBusiness("");
@@ -523,6 +527,7 @@ export default function Leads() {
       l.email || "",
       l.status || "",
       l.clientInterest || "",
+      getLeadLocation(l),
       formatLeadType(l.leadType),
       l.source || "",
       assignedTo,
@@ -540,6 +545,7 @@ export default function Leads() {
     "Email",
     "Status",
     "Client Interest",
+    "Location",
     "Lead Type",
     "Source",
     "Assigned To",
@@ -610,15 +616,16 @@ export default function Leads() {
 
   const downloadCsvTemplate = () => {
     const rows = [
-      ["name", "phone", "email", "company", "clientInterest"],
+      ["name", "phone", "email", "company", "clientInterest", "location"],
       [
         "Aman Kumar",
         "9876543210",
         "aman@example.com",
         "Acme Pvt Ltd",
         "Construction",
+        "Dehradun",
       ],
-      ["Neha Verma", "9123456780", "neha@example.com", "—", "Interior"],
+      ["Neha Verma", "9123456780", "neha@example.com", "—", "Interior", "Rishikesh"],
     ];
     const csv = rows.map((r) => r.join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -789,6 +796,15 @@ export default function Leads() {
                         placeholder="Acme Pvt Ltd"
                         value={cCompany}
                         onChange={(e) => setCCompany(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="c-location">Location (optional)</Label>
+                      <Input
+                        id="c-location"
+                        placeholder="Dehradun"
+                        value={cLocation}
+                        onChange={(e) => setCLocation(e.target.value)}
                       />
                     </div>
                     <div className="space-y-2">
@@ -1183,7 +1199,7 @@ export default function Leads() {
                       <p className="text-xs text-muted-foreground">
                         Expected columns:{" "}
                         <span className="font-medium">
-                          name, phone, email, company, clientInterest
+                          name, phone, email, company, clientInterest, location
                         </span>
                         .<br />
                         clientInterest can be one of:{" "}
@@ -1243,11 +1259,11 @@ export default function Leads() {
                       <p className="text-xs text-muted-foreground">
                         Array of objects with keys:{" "}
                         <span className="font-medium">
-                          name, phone, email, clientInterest (optional)
+                          name, phone, email, clientInterest, location (optional)
                         </span>
                         . Example:{" "}
                         <code className="text-[10px]">
-                          &#123;"name":"Aman","phone":"9876543210","email":"aman@example.com","clientInterest":"Construction"&#125;
+                          &#123;"name":"Aman","phone":"9876543210","email":"aman@example.com","clientInterest":"Construction","location":"Dehradun"&#125;
                         </code>
                       </p>
                     </div>

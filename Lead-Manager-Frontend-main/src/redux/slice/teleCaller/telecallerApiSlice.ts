@@ -19,6 +19,8 @@ export interface Lead {
   followUpDate?: string | null;
   assignedTo?: string | null;
   clientInterest?: string | null;
+  /** Client ka area / city (Meta form ke city field se ya manually) */
+  location?: string | null;
   metaFetchedAt?: string | null;
   metaLeadCreatedAt?: string | null;
   metaLeadId?: string | null;
@@ -71,6 +73,8 @@ export interface UpdateLeadStatusReq {
   note?: string;
   /** Client roadmap stage: call | visit | quotation | decision */
   journeyStage?: string;
+  /** Optional: call ke baad confirm hui client location (khali string = clear) */
+  location?: string;
 }
 export type UpdateLeadStatusResp = { message: string; lead: Lead } | Lead;
 
@@ -280,11 +284,14 @@ const telecallerApi = apiSlice.injectEndpoints({
     }),
 
     /* ---- Note-only (convenience) ---- */
-    addLeadNote: builder.mutation<{ message: string }, { id: string; note: string }>({
-      query: ({ id, note }) => ({
+    addLeadNote: builder.mutation<
+      { message: string },
+      { id: string; note: string; location?: string }
+    >({
+      query: ({ id, note, location }) => ({
         url: `/telecaller/lead/${id}/note`,
         method: "POST",
-        body: { note },
+        body: typeof location === "undefined" ? { note } : { note, location },
       }),
       invalidatesTags: (_res, _err, { id }) => [
         { type: "Lead" as const, id },

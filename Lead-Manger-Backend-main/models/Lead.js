@@ -59,6 +59,9 @@ const leadSchema = new mongoose.Schema(
 
     source: { type: String }, // e.g., "facebook", "instagram", "website"
 
+    // 👇 client ka area / city (Meta form ke city field se ya manually)
+    location: { type: String, trim: true, index: true },
+
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
 

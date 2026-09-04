@@ -243,6 +243,17 @@ async function syncMetaLeads({
           map.client_interest || map.interest || map.service || map.category
         );
 
+        // Meta form ka city/location wala answer (jo bhi naam ho)
+        const locationRaw =
+          map.city ||
+          map.location ||
+          map.your_location ||
+          map.area ||
+          map.town ||
+          map.state ||
+          map.address;
+        const location = locationRaw ? String(locationRaw).trim() : undefined;
+
         const parsedMetaLeadCreatedAt = lead?.created_time ? new Date(lead.created_time) : null;
         const metaLeadCreatedAt =
           parsedMetaLeadCreatedAt && !Number.isNaN(parsedMetaLeadCreatedAt.getTime())
@@ -257,6 +268,7 @@ async function syncMetaLeads({
           business,
           source: "meta",
           clientInterest,
+          location,
           createdBy: actorUserId || undefined,
           assignedTo: assignedTelecallerId || undefined,
           metaLeadId: String(lead.id),

@@ -62,6 +62,8 @@ export interface Lead {
   business?: Business;
   source?: string;
   clientInterest?: ClientInterest; // 👈 NEW FIELD
+  /** Client ka area / city (Meta form ke city field se ya manually) */
+  location?: string;
   attachments?: Attachment[];
   metaLeadId?: string;
   metaFormId?: string;

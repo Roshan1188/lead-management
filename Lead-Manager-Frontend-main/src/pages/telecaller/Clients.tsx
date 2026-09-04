@@ -32,9 +32,10 @@ import {
   ThumbsDown,
   Check,
   UserPlus,
+  Plus,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { getLeadColumnDefs, renderJourneyProgress } from '@/lib/leadColumns';
+import { getLeadColumnDefs, getLeadLocation, renderJourneyProgress } from '@/lib/leadColumns';
 
 // RTK Query hooks & types
 import {
@@ -51,6 +52,11 @@ import {
   type LeadStatus,
   type LeadTimelineEvent,
 } from '@/redux/slice/teleCaller/telecallerApiSlice';
+import {
+  useCreateLeadMutation,
+  CLIENT_INTEREST_OPTIONS,
+  type ClientInterest,
+} from '@/redux/slice/lead/leadApiSlice';
 
 /* ---------------- Helpers ---------------- */
 const toLocalDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
@@ -258,9 +264,21 @@ export default function Clients() {
   const [actionStatus, setActionStatus] = useState<UpdatableStatus>('followup');
   const [quickReason, setQuickReason] = useState<string>(QUICK_REASON_CUSTOM);
   const [actionReason, setActionReason] = useState('');
+  const [actionLocation, setActionLocation] = useState(''); // optional: call ke baad confirm hui location
   const [actionDate, setActionDate] = useState(''); // YYYY-MM-DD
   const [actionTime, setActionTime] = useState(''); // HH:mm
   const [noteOnly, setNoteOnly] = useState(false);
+
+  // Add-lead modal (telecaller khud lead add kar sake)
+  const [addOpen, setAddOpen] = useState(false);
+  const [addName, setAddName] = useState('');
+  const [addPhone, setAddPhone] = useState('');
+  const [addEmail, setAddEmail] = useState('');
+  const [addLocation, setAddLocation] = useState('');
+  const [addInterest, setAddInterest] = useState<ClientInterest | ''>('');
+  const [addNotes, setAddNotes] = useState('');
+  const [addDate, setAddDate] = useState(''); // YYYY-MM-DD (optional follow-up)
+  const [addTime, setAddTime] = useState(''); // HH:mm
 
   const { data: statusReasonsData } = useGetStatusReasonsQuery();
   const quickReasonOptions = useMemo(
@@ -324,6 +342,7 @@ export default function Clients() {
   const [triggerList] = useLazyGetMyLeadsQuery();
   const [updateStatus, { isLoading: isUpdating }] = useUpdateLeadStatusMutation();
   const [addNote, { isLoading: isAddingNote }] = useAddLeadNoteMutation();
+  const [createLead, { isLoading: isCreating }] = useCreateLeadMutation();
 
   /* ---------- Calendar view data ---------- */
   const calendarRange = useMemo(() => {
@@ -398,7 +417,7 @@ export default function Clients() {
   const pages = data?.pages ?? 1;
   const leadColumns = useMemo(() => getLeadColumnDefs(), []);
   // Telecaller quick-view: last updated note instead of email.
-  const TABLE_COLUMN_KEYS = ['name', 'phone', 'reason', 'status'] as const;
+  const TABLE_COLUMN_KEYS = ['name', 'phone', 'location', 'reason', 'status'] as const;
   const tableLeadColumnDefs = useMemo(
     () => TABLE_COLUMN_KEYS.map((key) => leadColumns.find((c) => c.key === key)).filter(Boolean) as typeof leadColumns,
     [leadColumns]
@@ -413,12 +432,83 @@ export default function Clients() {
     triggerHistory(lead._id, true);
   };
 
+  const resetAddLeadForm = () => {
+    setAddName('');
+    setAddPhone('');
+    setAddEmail('');
+    setAddLocation('');
+    setAddInterest('');
+    setAddNotes('');
+    setAddDate('');
+    setAddTime('');
+  };
+
+  const handleCreateLead = async () => {
+    const name = addName.trim();
+    const phone = addPhone.trim();
+    const email = addEmail.trim();
+
+    if (name.length < 2 || phone.length < 10) {
+      toast({
+        title: 'Fill required fields',
+        description: 'Name aur kam se kam 10 digit ka phone number zaroori hai.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) {
+      toast({
+        title: 'Invalid email',
+        description: 'Email sahi daalein ya khali chhod dein.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    // Follow-up optional hai — date di ho to lead seedhe follow-up me chali jaye
+    const followUpISO = addDate ? toISOFromDateTime(addDate, addTime) : null;
+
+    try {
+      await createLead({
+        name,
+        phone,
+        email: email || undefined,
+        location: addLocation.trim() || undefined,
+        clientInterest: addInterest || undefined,
+        reason: addNotes.trim() || undefined,
+        ...(followUpISO ? { status: 'followup', followUpDate: followUpISO } : {}),
+      } as any).unwrap();
+
+      await triggerList(
+        {
+          status: status === 'all' ? undefined : status,
+          q: debouncedQ || undefined,
+          metaFormId: formFilter === 'all' ? undefined : formFilter,
+          page,
+          limit,
+        },
+        true
+      );
+
+      toast({ title: 'Lead added', description: `${name} aapki list me add ho gaya.` });
+      resetAddLeadForm();
+      setAddOpen(false);
+    } catch (e: any) {
+      toast({
+        title: 'Add failed',
+        description: e?.data?.message || e?.message || 'Please try again.',
+        variant: 'destructive',
+      });
+    }
+  };
+
   const openAction = (lead: Lead) => {
     setSelectedLead(lead);
     setNoteOnly(false);
     setActionStatus('followup');
     setQuickReason(QUICK_REASON_CUSTOM);
     setActionReason('');
+    setActionLocation(getLeadLocation(lead as any));
     setActionDate('');
     setActionTime('');
     setActionOpen(true);
@@ -438,6 +528,10 @@ export default function Clients() {
   const handleSubmitAction = async () => {
     if (!selectedLead) return;
 
+    // Location optional hai — sirf tab bhejo jab telecaller ne kuch badla ho
+    const currentLocation = getLeadLocation(selectedLead as any);
+    const locationChanged = actionLocation.trim() !== currentLocation;
+
     // Note-only path
     if (noteOnly) {
       if (!actionReason.trim()) {
@@ -449,7 +543,11 @@ export default function Clients() {
         return;
       }
       try {
-        await addNote({ id: selectedLead._id, note: actionReason.trim() }).unwrap();
+        await addNote({
+          id: selectedLead._id,
+          note: actionReason.trim(),
+          ...(locationChanged ? { location: actionLocation.trim() } : {}),
+        }).unwrap();
         await triggerList(
           {
             status: status === 'all' ? undefined : status,
@@ -504,6 +602,7 @@ export default function Clients() {
         status: actionStatus,
         reason: actionReason || undefined,
         followUpDate: followUpISO ?? undefined,
+        ...(locationChanged ? { location: actionLocation.trim() } : {}),
       }).unwrap();
 
       await triggerList(
@@ -586,6 +685,10 @@ export default function Clients() {
   const headerRight = useMemo(
     () => (
       <div className="flex gap-2">
+        <Button onClick={() => setAddOpen(true)} title="Add a new lead">
+          <Plus className="h-4 w-4 mr-1" />
+          Add Lead
+        </Button>
         <Button
           variant={viewMode === 'table' ? 'default' : 'outline'}
           size="icon"
@@ -849,7 +952,7 @@ export default function Clients() {
           <Card>
             <CardContent className="pt-6">
               <p className="text-xs text-muted-foreground mb-2">
-                Table shows 4 fields. Use "View More" for full details.
+                Table shows 5 fields. Use "View More" for full details.
               </p>
               <div className="rounded-md border overflow-x-auto">
                 <Table>
@@ -996,6 +1099,10 @@ export default function Clients() {
                       <span className="text-muted-foreground">Phone:</span> {lead.phone || '—'}
                     </div>
                     <div>
+                      <span className="text-muted-foreground">Location:</span>{' '}
+                      {getLeadLocation(lead as any) || '—'}
+                    </div>
+                    <div>
                       <span className="text-muted-foreground">Interest:</span>{' '}
                       {lead.clientInterest || '—'}
                     </div>
@@ -1068,6 +1175,134 @@ export default function Clients() {
           )}
           </div>
         ))}
+
+        {/* ---------- Add Lead Modal ---------- */}
+        <Dialog
+          open={addOpen}
+          onOpenChange={(open) => {
+            setAddOpen(open);
+            if (!open) resetAddLeadForm();
+          }}
+        >
+          <DialogContent className="max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Add Lead</DialogTitle>
+              <DialogDescription>
+                Naya lead seedhe aapki list me add hoga. Sirf name aur phone zaroori hai.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
+                  <Label htmlFor="add-name">Name *</Label>
+                  <Input
+                    id="add-name"
+                    placeholder="Client ka naam"
+                    value={addName}
+                    onChange={(e) => setAddName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="add-phone">Phone *</Label>
+                  <Input
+                    id="add-phone"
+                    inputMode="tel"
+                    placeholder="9876543210"
+                    value={addPhone}
+                    onChange={(e) => setAddPhone(e.target.value.replace(/[^\d+]/g, ''))}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
+                  <Label htmlFor="add-email">Email (optional)</Label>
+                  <Input
+                    id="add-email"
+                    type="email"
+                    placeholder="client@example.com"
+                    value={addEmail}
+                    onChange={(e) => setAddEmail(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="add-location">Location (optional)</Label>
+                  <Input
+                    id="add-location"
+                    placeholder="Dehradun"
+                    value={addLocation}
+                    onChange={(e) => setAddLocation(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="add-interest">Client Interest (optional)</Label>
+                <Select
+                  value={addInterest || 'none'}
+                  onValueChange={(v) => setAddInterest(v === 'none' ? '' : (v as ClientInterest))}
+                >
+                  <SelectTrigger id="add-interest">
+                    <SelectValue placeholder="Select interest" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not selected</SelectItem>
+                    {CLIENT_INTEREST_OPTIONS.map((opt) => (
+                      <SelectItem key={opt} value={opt}>
+                        {opt}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="add-notes">Reason / Notes (optional)</Label>
+                <Textarea
+                  id="add-notes"
+                  placeholder="Lead ke baare me koi note…"
+                  value={addNotes}
+                  onChange={(e) => setAddNotes(e.target.value)}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
+                  <Label htmlFor="add-followup-date">Follow-up Date (optional)</Label>
+                  <Input
+                    id="add-followup-date"
+                    type="date"
+                    value={addDate}
+                    onChange={(e) => setAddDate(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="add-followup-time">Follow-up Time</Label>
+                  <Input
+                    id="add-followup-time"
+                    type="time"
+                    value={addTime}
+                    onChange={(e) => setAddTime(e.target.value)}
+                    disabled={!addDate}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Date dene par lead seedhe "Follow Up" status me chali jaayegi, warna "New" rahegi.
+              </p>
+
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setAddOpen(false)} disabled={isCreating}>
+                  Cancel
+                </Button>
+                <Button onClick={handleCreateLead} disabled={isCreating}>
+                  {isCreating ? 'Adding…' : 'Add Lead'}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
 
         {/* ---------- Action Modal ---------- */}
         <Dialog open={actionOpen} onOpenChange={setActionOpen}>
@@ -1150,6 +1385,19 @@ export default function Clients() {
                   value={actionReason}
                   onChange={(e) => setActionReason(e.target.value)}
                 />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="action-location">Location (optional)</Label>
+                <Input
+                  id="action-location"
+                  placeholder="Call par confirm hui location, e.g. Dehradun"
+                  value={actionLocation}
+                  onChange={(e) => setActionLocation(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Khali chhod sakte hain — sirf bharne par hi update hoga.
+                </p>
               </div>
 
               {!noteOnly && statusNeedsFollowUpDate(actionStatus) && (
@@ -1322,6 +1570,10 @@ export default function Clients() {
                     <div>
                       <Label className="text-muted-foreground">Phone</Label>
                       <p className="font-medium">{selectedLead.phone || '—'}</p>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground">Location</Label>
+                      <p className="font-medium">{getLeadLocation(selectedLead as any) || '—'}</p>
                     </div>
                     <div>
                       <Label className="text-muted-foreground">Source</Label>

@@ -75,6 +75,13 @@ const normalizeClientInterest = (val) => {
   return found || undefined;
 };
 
+// CSV / JSON / Meta se aayi location ko clean karne ka helper
+const normalizeLocation = (val) => {
+  if (!val) return undefined;
+  const v = String(val).trim();
+  return v || undefined;
+};
+
 /* ------------------- create single lead ------------------- */
 // Create single Lead (leadType = create)
 router.post("/create", protect, async (req, res) => {
@@ -93,6 +100,7 @@ router.post("/create", protect, async (req, res) => {
     if (payload.clientInterest) {
       payload.clientInterest = normalizeClientInterest(payload.clientInterest);
     }
+    payload.location = normalizeLocation(payload.location);
 
     // ✅ Telecaller ke liye khud pe assign
     payload = ensureAssignedForTelecaller(payload, req.user);
@@ -127,6 +135,7 @@ router.post("/bulk-json", protect, async (req, res) => {
       if (base.clientInterest) {
         base.clientInterest = normalizeClientInterest(base.clientInterest);
       }
+      base.location = normalizeLocation(base.location || base.city || base.area);
 
       // ✅ Telecaller -> assignedTo = telecaller
       base = ensureAssignedForTelecaller(base, req.user);
@@ -169,6 +178,8 @@ router.post("/bulk-csv", protect, upload.single("file"), async (req, res) => {
           clientInterest: normalizeClientInterest(
             r.clientInterest || r.client_interest || r.interest
           ),
+          // CSV column: location (city / area bhi chalega)
+          location: normalizeLocation(r.location || r.city || r.area),
           leadType: "bulk",
           business,
           createdBy: req.user._id,
@@ -204,6 +215,7 @@ router.post("/meta", protect, async (req, res) => {
     if (payload.clientInterest) {
       payload.clientInterest = normalizeClientInterest(payload.clientInterest);
     }
+    payload.location = normalizeLocation(payload.location);
 
     // ✅ Telecaller -> assignedTo = telecaller
     payload = ensureAssignedForTelecaller(payload, req.user);
@@ -272,6 +284,7 @@ router.get("/", protect, async (req, res) => {
         { name: { $regex: q, $options: "i" } },
         { phone: { $regex: q, $options: "i" } },
         { email: { $regex: q, $options: "i" } },
+        { location: { $regex: q, $options: "i" } },
       ],
     };
 
@@ -376,12 +389,15 @@ router.put("/:id", protect, async (req, res) => {
       "leadType",
       "source",
       "clientInterest", // 👈 new field updatable
+      "location",
     ];
 
     for (const k of updatable) {
       if (typeof req.body[k] !== "undefined") {
         if (k === "clientInterest") {
           lead[k] = normalizeClientInterest(req.body[k]);
+        } else if (k === "location") {
+          lead[k] = normalizeLocation(req.body[k]) || "";
         } else {
           lead[k] = req.body[k];
         }

@@ -10,6 +10,7 @@ export const LEAD_COLUMNS = [
   "status",
   "journeyStage",
   "clientInterest",
+  "location",
   "leadType",
   "business",
   "source",
@@ -90,6 +91,7 @@ export const LEAD_COLUMN_LABELS: Record<LeadColumnKey, string> = {
   status: "Status",
   journeyStage: "Progress",
   clientInterest: "Interest",
+  location: "Location",
   leadType: "Type",
   business: "Business",
   source: "Source",
@@ -130,6 +132,41 @@ export const formatUser = (u?: Lead["assignedTo"] | Lead["createdBy"] | null) =>
   return u.mobile ? `${name} (${u.mobile})` : name;
 };
 
+/**
+ * Location = lead.location, aur agar wo khali ho to Meta form ke raw answers
+ * (city / area / state waghairah) me se pehla non-empty. Purane meta leads
+ * jinme location column nahi bhara, unke liye ye fallback kaam aata hai.
+ */
+const META_LOCATION_FIELDS = [
+  "city",
+  "location",
+  "your_location",
+  "area",
+  "town",
+  "state",
+  "address",
+];
+
+export const getLeadLocation = (l: Lead): string => {
+  const direct = typeof l.location === "string" ? l.location.trim() : "";
+  if (direct) return direct;
+
+  const raw = l.metaRaw as
+    | { field_data?: Array<{ name?: string; values?: unknown }> }
+    | null
+    | undefined;
+  const fields = Array.isArray(raw?.field_data) ? raw!.field_data! : [];
+
+  for (const key of META_LOCATION_FIELDS) {
+    const hit = fields.find((f) => String(f?.name || "").toLowerCase() === key);
+    if (!hit) continue;
+    const v = Array.isArray(hit.values) ? hit.values[0] : hit.values;
+    const text = v === null || v === undefined ? "" : String(v).trim();
+    if (text) return text;
+  }
+  return "";
+};
+
 export const formatDate = (d?: string | null) =>
   d ? new Date(d).toLocaleString() : "—";
 
@@ -163,6 +200,11 @@ export const getLeadColumnDefs = (
     key: "clientInterest",
     label: LEAD_COLUMN_LABELS.clientInterest,
     render: (l) => l.clientInterest || "—",
+  },
+  {
+    key: "location",
+    label: LEAD_COLUMN_LABELS.location,
+    render: (l) => getLeadLocation(l) || "—",
   },
   {
     key: "leadType",

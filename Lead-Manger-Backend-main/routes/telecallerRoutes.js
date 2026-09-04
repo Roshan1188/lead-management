@@ -114,6 +114,7 @@ router.get("/leads", protect, requireRole(1), async (req, res) => {
         { name: { $regex: term, $options: "i" } },
         { phone: { $regex: term, $options: "i" } },
         { email: { $regex: term, $options: "i" } },
+        { location: { $regex: term, $options: "i" } },
       ];
     }
 
@@ -184,7 +185,7 @@ const BUILT_IN_STATUSES = ["initialize", "followup", "success", "failed"];
 
 router.post("/update-status/:id", protect, requireRole(1), async (req, res) => {
   try {
-    const { status, reason, followUpDate, note, journeyStage } = req.body;
+    const { status, reason, followUpDate, note, journeyStage, location } = req.body;
 
     const JOURNEY_STAGES = ["call", "visit", "quotation", "decision"];
     if (journeyStage && !JOURNEY_STAGES.includes(journeyStage)) {
@@ -210,6 +211,7 @@ router.post("/update-status/:id", protect, requireRole(1), async (req, res) => {
     const prevStatus = lead.status || null;
     const prevReason = typeof lead.reason === "string" ? lead.reason : null;
     const prevFollowUpDate = lead.followUpDate || null;
+    const prevLocation = typeof lead.location === "string" ? lead.location : "";
 
     // Apply changes
     let changed = false;
@@ -225,6 +227,14 @@ router.post("/update-status/:id", protect, requireRole(1), async (req, res) => {
     if (typeof reason !== "undefined" && reason !== prevReason) {
       lead.reason = reason;
       changed = true;
+    }
+    // Location optional hai — call ke baad confirm hone par telecaller bhar sakta hai
+    if (typeof location !== "undefined") {
+      const nextLocation = location === null ? "" : String(location).trim();
+      if (nextLocation !== prevLocation) {
+        lead.location = nextLocation;
+        changed = true;
+      }
     }
     if (typeof followUpDate !== "undefined") {
       const next = followUpDate ? safeDate(followUpDate) : null;
@@ -296,7 +306,7 @@ router.post("/update-status/:id", protect, requireRole(1), async (req, res) => {
  */
 router.post("/lead/:id/note", protect, requireRole(1), async (req, res) => {
   try {
-    const { note } = req.body;
+    const { note, location } = req.body;
     if (!note || !String(note).trim()) {
       return res.status(400).json({ message: "note is required" });
     }
@@ -307,6 +317,15 @@ router.post("/lead/:id/note", protect, requireRole(1), async (req, res) => {
     });
     if (!lead)
       return res.status(404).json({ message: "Lead not found or not assigned to you" });
+
+    // Location optional hai — note ke saath bhi update ho sakta hai
+    if (typeof location !== "undefined") {
+      const nextLocation = location === null ? "" : String(location).trim();
+      if (nextLocation !== (typeof lead.location === "string" ? lead.location : "")) {
+        lead.location = nextLocation;
+        await lead.save();
+      }
+    }
 
     // Create a basic activity
     await Followup.create({

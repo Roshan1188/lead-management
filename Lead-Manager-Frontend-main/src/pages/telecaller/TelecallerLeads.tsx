@@ -73,6 +73,7 @@ export default function Leads() {
   const [cEmail, setCEmail] = useState("");
   const [cPhone, setCPhone] = useState("");
   const [cCompany, setCCompany] = useState("");
+  const [cLocation, setCLocation] = useState("");
   const [cNotes, setCNotes] = useState("");
   const [cInterest, setCInterest] = useState<ClientInterest | "">("");
 
@@ -92,6 +93,7 @@ export default function Leads() {
   const [mEmail, setMEmail] = useState("");
   const [mPhone, setMPhone] = useState("");
   const [mInterest, setMInterest] = useState<ClientInterest | "">("");
+  const [mLocation, setMLocation] = useState("");
 
   // ---- Mutations ----
   const [createLead, { isLoading: creating }] = useCreateLeadMutation();
@@ -177,6 +179,7 @@ export default function Leads() {
         phone: cPhone,
         source: cCompany ? `Company: ${cCompany}` : undefined,
         clientInterest: cInterest || undefined,
+        location: cLocation.trim() || undefined,
         // optional notes
         notes: cNotes || undefined,
       } as any).unwrap();
@@ -189,6 +192,7 @@ export default function Leads() {
       setCEmail("");
       setCPhone("");
       setCCompany("");
+      setCLocation("");
       setCNotes("");
       setCInterest("");
       refetchLeads();
@@ -258,15 +262,16 @@ export default function Leads() {
 
   const downloadCsvTemplate = () => {
     const rows = [
-      ["name", "phone", "email", "company", "clientInterest"],
+      ["name", "phone", "email", "company", "clientInterest", "location"],
       [
         "Aman Kumar",
         "9876543210",
         "aman@example.com",
         "Acme Pvt Ltd",
         "Construction",
+        "Dehradun",
       ],
-      ["Neha Verma", "9123456780", "neha@example.com", "—", "Interior"],
+      ["Neha Verma", "9123456780", "neha@example.com", "—", "Interior", "Rishikesh"],
     ];
     const csv = rows.map((r) => r.join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -305,6 +310,7 @@ export default function Leads() {
         platform: mPlatform,
         campaign: mCampaign || undefined,
         clientInterest: mInterest || undefined,
+        location: mLocation.trim() || undefined,
       } as any).unwrap();
 
       toast({
@@ -316,6 +322,7 @@ export default function Leads() {
       setMEmail("");
       setMCampaign("");
       setMInterest("");
+      setMLocation("");
       refetchLeads();
     } catch (err: any) {
       toast({
@@ -400,6 +407,15 @@ export default function Leads() {
                         placeholder="Acme Pvt Ltd"
                         value={cCompany}
                         onChange={(e) => setCCompany(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="c-location">Location (optional)</Label>
+                      <Input
+                        id="c-location"
+                        placeholder="Dehradun"
+                        value={cLocation}
+                        onChange={(e) => setCLocation(e.target.value)}
                       />
                     </div>
                     <div className="space-y-2">
@@ -685,7 +701,7 @@ export default function Leads() {
                       <p className="text-xs text-muted-foreground">
                         Expected columns:{" "}
                         <span className="font-medium">
-                          name, phone, email, company, clientInterest
+                          name, phone, email, company, clientInterest, location
                         </span>
                         .<br />
                         clientInterest can be one of:{" "}
@@ -745,11 +761,11 @@ export default function Leads() {
                       <p className="text-xs text-muted-foreground">
                         Array of objects with keys:{" "}
                         <span className="font-medium">
-                          name, phone, email, clientInterest (optional)
+                          name, phone, email, clientInterest, location (optional)
                         </span>
                         . Example:{" "}
                         <code className="text-[10px]">
-                          &#123;"name":"Aman","phone":"9876543210","email":"aman@example.com","clientInterest":"Construction"&#125;
+                          &#123;"name":"Aman","phone":"9876543210","email":"aman@example.com","clientInterest":"Construction","location":"Dehradun"&#125;
                         </code>
                       </p>
                     </div>
@@ -826,6 +842,15 @@ export default function Leads() {
                         placeholder="9123456780"
                         value={mPhone}
                         onChange={(e) => setMPhone(onlyDigits(e.target.value))}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="m-location">Location (optional)</Label>
+                      <Input
+                        id="m-location"
+                        placeholder="Dehradun"
+                        value={mLocation}
+                        onChange={(e) => setMLocation(e.target.value)}
                       />
                     </div>
                     <div className="space-y-2">
