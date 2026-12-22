@@ -58,6 +58,9 @@ import {
   getLeadColumnDefs,
   getLeadLocation,
   formatLeadType,
+  getActualMetaLeadDateIso,
+  getLeadDateTime,
+  getLeadFormName,
   LEAD_COLUMNS,
   LEAD_COLUMN_LABELS,
 } from "@/lib/leadColumns";
@@ -100,33 +103,12 @@ const toRelativeTime = (iso?: string | null) => {
   return `${days} day${days === 1 ? "" : "s"} ago`;
 };
 
-const getActualMetaLeadDateIso = (lead: Lead) => {
-  if (lead.metaLeadCreatedAt) return lead.metaLeadCreatedAt;
-  const raw = lead.metaRaw as { created_time?: string } | undefined;
-  if (raw?.created_time) return raw.created_time;
-  return null;
-};
-
-const getLeadDateTime = (lead: Lead) =>
-  toDateTime(getActualMetaLeadDateIso(lead) || lead.createdAt || lead.metaFetchedAt);
-
 const getFetchedDateTime = (lead: Lead) => toDateTime(lead.metaFetchedAt || lead.createdAt);
 
 const getLeadRecencyTs = (lead: Lead) =>
   new Date(
     getActualMetaLeadDateIso(lead) || lead.metaFetchedAt || lead.updatedAt || lead.createdAt || 0
   ).getTime();
-
-const getLeadFormName = (lead: Lead, metaFormMap?: Record<string, string>) => {
-  const directName =
-    typeof lead.metaFormName === "string" && lead.metaFormName.trim()
-      ? lead.metaFormName.trim()
-      : null;
-  if (directName && directName !== lead.metaFormId) return directName;
-  if (lead.metaFormId && metaFormMap?.[lead.metaFormId]) return metaFormMap[lead.metaFormId];
-  if (lead.leadType === "meta") return "Unknown Form";
-  return "—";
-};
 
 export default function Leads() {
   const { toast } = useToast();
@@ -375,10 +357,7 @@ export default function Leads() {
     [leadColumns, visibleColumns]
   );
   const showName = visibleColumns.includes("name");
-  const tableLeadColumnDefs = useMemo(
-    () => visibleLeadColumnDefs.slice(0, 4),
-    [visibleLeadColumnDefs]
-  );
+  const tableLeadColumnDefs = visibleLeadColumnDefs;
   const cardLeadColumnDefs = useMemo(
     () =>
       showName
@@ -897,7 +876,7 @@ export default function Leads() {
                       : "No leads yet."}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Table shows 4 fields. Use "View More" for full details.
+                    Columns aap "Fields" se choose kar sakte ho. Poori detail "View More" me.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -985,12 +964,6 @@ export default function Leads() {
                         <div className="font-medium">
                           {showName ? l.name || "—" : "Lead"}
                         </div>
-                        <div className="text-xs text-muted-foreground">
-                          Lead Date: {getLeadDateTime(l)}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          Form: {getLeadFormName(l, metaFormMap)}
-                        </div>
                         <div className="grid gap-2">
                           {cardLeadColumnDefs.map((col) => (
                             <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
@@ -1021,8 +994,6 @@ export default function Leads() {
                         {tableLeadColumnDefs.map((col) => (
                           <TableHead key={col.key}>{col.label}</TableHead>
                         ))}
-                        <TableHead>Lead Date</TableHead>
-                        <TableHead>Form Name</TableHead>
                         <TableHead className="text-right">Details</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1036,12 +1007,6 @@ export default function Leads() {
                               </TableCell>
                             ))}
                             <TableCell>
-                              <div className="h-4 w-28 bg-muted animate-pulse rounded" />
-                            </TableCell>
-                            <TableCell>
-                              <div className="h-4 w-28 bg-muted animate-pulse rounded" />
-                            </TableCell>
-                            <TableCell>
                               <div className="h-8 w-16 bg-muted animate-pulse rounded" />
                             </TableCell>
                           </TableRow>
@@ -1049,7 +1014,7 @@ export default function Leads() {
                       ) : recentErr ? (
                         <TableRow>
                           <TableCell
-                            colSpan={tableLeadColumnDefs.length + 3}
+                            colSpan={tableLeadColumnDefs.length + 1}
                             className="text-sm text-destructive"
                           >
                             Failed to load.{" "}
@@ -1067,8 +1032,6 @@ export default function Leads() {
                             {tableLeadColumnDefs.map((col) => (
                               <TableCell key={col.key}>{col.render(l)}</TableCell>
                             ))}
-                            <TableCell>{getLeadDateTime(l)}</TableCell>
-                            <TableCell>{getLeadFormName(l, metaFormMap)}</TableCell>
                             <TableCell className="text-right">
                               <LeadDetailsModal
                                 lead={l}
@@ -1081,7 +1044,7 @@ export default function Leads() {
                       ) : (
                         <TableRow>
                           <TableCell
-                            colSpan={tableLeadColumnDefs.length + 3}
+                            colSpan={tableLeadColumnDefs.length + 1}
                             className="text-center text-sm text-muted-foreground"
                           >
                             No leads yet.
@@ -1676,12 +1639,6 @@ export default function Leads() {
                         <div className="font-medium">
                           {showName ? l.name || "—" : "Lead"}
                         </div>
-                        <div className="text-xs text-muted-foreground">
-                          Lead Date: {getLeadDateTime(l)}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          Form: {getLeadFormName(l, metaFormMap)}
-                        </div>
                         <div className="grid gap-2">
                           {cardLeadColumnDefs.map((col) => (
                             <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
@@ -1712,8 +1669,6 @@ export default function Leads() {
                         {tableLeadColumnDefs.map((col) => (
                           <TableHead key={col.key}>{col.label}</TableHead>
                         ))}
-                        <TableHead>Lead Date</TableHead>
-                        <TableHead>Form Name</TableHead>
                         <TableHead className="text-right">Details</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1727,12 +1682,6 @@ export default function Leads() {
                               </TableCell>
                             ))}
                             <TableCell>
-                              <div className="h-4 w-28 bg-muted animate-pulse rounded" />
-                            </TableCell>
-                            <TableCell>
-                              <div className="h-4 w-28 bg-muted animate-pulse rounded" />
-                            </TableCell>
-                            <TableCell>
                               <div className="h-8 w-16 bg-muted animate-pulse rounded" />
                             </TableCell>
                           </TableRow>
@@ -1740,7 +1689,7 @@ export default function Leads() {
                       ) : metaLeadsErr ? (
                         <TableRow>
                           <TableCell
-                            colSpan={tableLeadColumnDefs.length + 3}
+                            colSpan={tableLeadColumnDefs.length + 1}
                             className="text-sm text-destructive"
                           >
                             Failed to load meta leads.{" "}
@@ -1758,8 +1707,6 @@ export default function Leads() {
                             {tableLeadColumnDefs.map((col) => (
                               <TableCell key={col.key}>{col.render(l)}</TableCell>
                             ))}
-                            <TableCell>{getLeadDateTime(l)}</TableCell>
-                            <TableCell>{getLeadFormName(l, metaFormMap)}</TableCell>
                             <TableCell className="text-right">
                               <LeadDetailsModal
                                 lead={l}
@@ -1772,7 +1719,7 @@ export default function Leads() {
                       ) : (
                         <TableRow>
                           <TableCell
-                            colSpan={tableLeadColumnDefs.length + 3}
+                            colSpan={tableLeadColumnDefs.length + 1}
                             className="text-center text-sm text-muted-foreground"
                           >
                             {metaSearchDebounced || metaDateFrom || metaDateTo

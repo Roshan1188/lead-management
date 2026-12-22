@@ -9,6 +9,7 @@ export const LEAD_COLUMNS = [
   "email",
   "status",
   "journeyStage",
+  "leadDate",
   "clientInterest",
   "location",
   "leadType",
@@ -33,11 +34,17 @@ export type LeadColumnKey = (typeof LEAD_COLUMNS)[number];
 export const LEAD_DEFAULT_COLUMNS: LeadColumnKey[] = [
   "name",
   "phone",
-  "email",
   "status",
   "journeyStage",
-  "business",
+  "leadDate",
 ];
+
+/** Canonical order — table columns always render in this order,
+ *  chahe user ne kisi bhi sequence me toggle kiya ho. */
+export const sortLeadColumns = (keys: LeadColumnKey[]): LeadColumnKey[] =>
+  [...keys].sort(
+    (a, b) => LEAD_COLUMNS.indexOf(a) - LEAD_COLUMNS.indexOf(b)
+  );
 
 /* ---------- Client roadmap progress (call → visit → quotation → decision) ---------- */
 const JOURNEY_STAGES = ["call", "visit", "quotation", "decision"] as const;
@@ -90,6 +97,7 @@ export const LEAD_COLUMN_LABELS: Record<LeadColumnKey, string> = {
   email: "Email",
   status: "Status",
   journeyStage: "Progress",
+  leadDate: "Lead Date",
   clientInterest: "Interest",
   location: "Location",
   leadType: "Type",
@@ -100,7 +108,7 @@ export const LEAD_COLUMN_LABELS: Record<LeadColumnKey, string> = {
   followUpDate: "Follow-up",
   reason: "Reason",
   metaLeadId: "Meta Lead ID",
-  metaFormId: "Form",
+  metaFormId: "Form Name",
   metaCampaignId: "Campaign ID",
   metaAdsetId: "Adset ID",
   metaAdId: "Ad ID",
@@ -109,7 +117,7 @@ export const LEAD_COLUMN_LABELS: Record<LeadColumnKey, string> = {
   updatedAt: "Updated",
 };
 
-export const LEAD_COLUMNS_STORAGE_KEY = "lm_lead_columns_v1";
+export const LEAD_COLUMNS_STORAGE_KEY = "lm_lead_columns_v2";
 
 export const formatLeadType = (t?: Lead["leadType"] | null) => {
   if (!t) return "—";
@@ -170,6 +178,35 @@ export const getLeadLocation = (l: Lead): string => {
 export const formatDate = (d?: string | null) =>
   d ? new Date(d).toLocaleString() : "—";
 
+/** Meta ka asli lead submit time (metaRaw.created_time), warna createdAt. */
+export const getActualMetaLeadDateIso = (lead: Lead): string | null => {
+  if (lead.metaLeadCreatedAt) return lead.metaLeadCreatedAt;
+  const raw = lead.metaRaw as { created_time?: string } | undefined;
+  if (raw?.created_time) return raw.created_time;
+  return null;
+};
+
+export const getLeadDateTime = (lead: Lead) => {
+  const iso =
+    getActualMetaLeadDateIso(lead) || lead.createdAt || lead.metaFetchedAt;
+  return iso ? new Date(iso).toLocaleString("en-IN") : "—";
+};
+
+export const getLeadFormName = (
+  lead: Lead,
+  metaFormMap?: Record<string, string>
+) => {
+  const directName =
+    typeof lead.metaFormName === "string" && lead.metaFormName.trim()
+      ? lead.metaFormName.trim()
+      : null;
+  if (directName && directName !== lead.metaFormId) return directName;
+  if (lead.metaFormId && metaFormMap?.[lead.metaFormId])
+    return metaFormMap[lead.metaFormId];
+  if (lead.leadType === "meta") return "Unknown Form";
+  return "—";
+};
+
 export type LeadColumnDef = {
   key: LeadColumnKey;
   label: string;
@@ -195,6 +232,11 @@ export const getLeadColumnDefs = (
     key: "journeyStage",
     label: LEAD_COLUMN_LABELS.journeyStage,
     render: renderJourneyProgress,
+  },
+  {
+    key: "leadDate",
+    label: LEAD_COLUMN_LABELS.leadDate,
+    render: (l) => getLeadDateTime(l),
   },
   {
     key: "clientInterest",
@@ -249,16 +291,7 @@ export const getLeadColumnDefs = (
   {
     key: "metaFormId",
     label: LEAD_COLUMN_LABELS.metaFormId,
-    render: (l) => {
-      const directName =
-        typeof l.metaFormName === "string" && l.metaFormName.trim()
-          ? l.metaFormName.trim()
-          : null;
-      if (directName && directName !== l.metaFormId) return directName;
-      if (l.metaFormId && metaFormMap?.[l.metaFormId]) return metaFormMap[l.metaFormId];
-      if (l.leadType === "meta") return "Unknown Form";
-      return "—";
-    },
+    render: (l) => getLeadFormName(l, metaFormMap),
   },
   {
     key: "metaCampaignId",
