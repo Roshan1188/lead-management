@@ -3,11 +3,14 @@ import {
   LEAD_COLUMNS,
   LEAD_DEFAULT_COLUMNS,
   LEAD_COLUMNS_STORAGE_KEY,
+  sortLeadColumns,
   type LeadColumnKey,
 } from "@/lib/leadColumns";
 
+/** Kam se kam itne column hamesha table me rahenge (table khali na ho jaye). */
+const MIN_COLUMNS = 1;
+
 const loadColumns = (): LeadColumnKey[] => {
-  const minCount = LEAD_DEFAULT_COLUMNS.length;
   if (typeof window === "undefined") return [...LEAD_DEFAULT_COLUMNS];
   const raw = window.localStorage.getItem(LEAD_COLUMNS_STORAGE_KEY);
   if (!raw) return [...LEAD_DEFAULT_COLUMNS];
@@ -17,7 +20,9 @@ const loadColumns = (): LeadColumnKey[] => {
       const filtered = parsed.filter((k) =>
         LEAD_COLUMNS.includes(k as LeadColumnKey)
       ) as LeadColumnKey[];
-      return filtered.length >= minCount ? filtered : [...LEAD_DEFAULT_COLUMNS];
+      return filtered.length >= MIN_COLUMNS
+        ? sortLeadColumns(filtered)
+        : [...LEAD_DEFAULT_COLUMNS];
     }
   } catch {
     // ignore
@@ -26,7 +31,8 @@ const loadColumns = (): LeadColumnKey[] => {
 };
 
 export const useLeadColumnPrefs = () => {
-  const [visibleColumns, setVisibleColumns] = useState<LeadColumnKey[]>(loadColumns);
+  const [visibleColumns, setVisibleColumns] =
+    useState<LeadColumnKey[]>(loadColumns);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -37,11 +43,13 @@ export const useLeadColumnPrefs = () => {
   }, [visibleColumns]);
 
   const toggleColumn = (key: LeadColumnKey, checked: boolean) => {
-    const minCount = LEAD_DEFAULT_COLUMNS.length;
     setVisibleColumns((prev) => {
-      if (checked) return prev.includes(key) ? prev : [...prev, key];
+      if (checked) {
+        return prev.includes(key) ? prev : sortLeadColumns([...prev, key]);
+      }
       const next = prev.filter((k) => k !== key);
-      return next.length >= minCount ? next : prev;
+      // aakhri column off nahi hone dete
+      return next.length >= MIN_COLUMNS ? next : prev;
     });
   };
 
